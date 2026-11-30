@@ -8,6 +8,7 @@ export const getPurchaseOrder = defineTool({
   description:
     "Fetch detailed information for a specific Maximo Purchase Order by its PONUM. " +
     "Returns header fields (vendor, formno, potype, techpic, orderdate, currency, totalcost, vendeliverydate), " +
+    "the blanket contract a release PO draws on (contractrefnum, contractrefrev, contractrefid — pass contractrefnum to get_blanket_contract for contract value / remaining value), " +
     "nested budget summary (xbgvposummary: budgetcode, description), " +
     "and all PO line items (itemnum, description, orderqty, unitcost, linecost, receivedqty, budgetcode, linetype).",
   inputSchema: {
