@@ -11,6 +11,7 @@ import type {
   LocHierarchyRow, LocHierarchyCollection, LocationNode, LocationAttrs,
   ActionFilter, SearchActionTrackingInput, SummarizeActionTrackingInput, GetActionTrackingInput,
   ListActionsByInvestigationInput, SearchInvestigationsInput, GetInvestigationInput, MaximoRow, RelatedRecord,
+  GetBlanketContractInput, Contract,
 } from "./types/index.js";
 import {
   WorkOrderCollectionSchema,
@@ -22,6 +23,7 @@ import {
   LocSystemCollectionSchema,
   OperLocCollectionSchema,
   RowCollectionSchema,
+  ContractCollectionSchema,
 } from "./types/index.js";
 
 // ─────────────────────────────────────────────────
@@ -178,6 +180,14 @@ function filterLatestApprovedRevisions(pos: PurchaseOrder[]): PurchaseOrder[] {
     return revisions.find((r) => r.status && PO_APPROVED_STATUSES.includes(r.status)) ?? revisions[0];
   });
 }
+
+/** Contract statuses that make a revision the one in force (PNDREV = in force while a new revision is drafted). */
+const CONTRACT_EFFECTIVE_STATUSES = ["APPR", "PNDREV", "SUSPND", "CLOSE"];
+const CONTRACT_SELECT =
+  "contractid,contractnum,revisionnum,description,status,contracttype,vendor,formno,purchaseagent,techpic," +
+  "currencycode,maxvol,totalcost,canexceedvolume,startdate,enddate";
+const CONTRACT_RELEASE_PAGE_SIZE = 500;
+const CONTRACT_RELEASE_MAX_PAGES = 4;
 
 // ─────────────────────────────────────────────────
 // Action Tracking (REP_PLUSGACT) / Investigation (REP_PLUSGINV) helpers
@@ -677,7 +687,7 @@ export const maximoClient = {
   },
 
   async searchPurchaseOrders(input: SearchPurchaseOrdersInput): Promise<PurchaseOrderCollection> {
-    const { vendor, formno, description, status, techpic, purchaseagent, potype, fromDate, toDate, vendeliveryAfter, vendeliveryBefore, limit = 10, pageno } = input;
+    const { vendor, formno, description, status, techpic, purchaseagent, potype, contractnum, fromDate, toDate, vendeliveryAfter, vendeliveryBefore, limit = 10, pageno } = input;
 
     return this.queryPurchaseOrders({
       where: [
@@ -689,12 +699,13 @@ export const maximoClient = {
         techpic && `techpic=${q(techpic)}`,
         purchaseagent && `purchaseagent=${q(purchaseagent)}`,
         potype && `potype=${q(potype)}`,
+        contractnum && `contractrefnum=${q(contractnum)}`,
         fromDate && `orderdate>=${q(fromDate)}`,
         toDate && `orderdate<=${q(toDate)}`,
         vendeliveryAfter && `vendeliverydate>=${q(vendeliveryAfter)}`,
         vendeliveryBefore && `vendeliverydate<${q(vendeliveryBefore)}`,
       ],
-      select: "ponum,description,status,vendor,companies{name},formno,potype,techpic,purchaseagent,orderdate,vendeliverydate,totalbasecost,siteid",
+      select: "ponum,revisionnum,description,status,vendor,companies{name},formno,potype,techpic,purchaseagent,orderdate,vendeliverydate,currencycode,totalcost,totalbasecost,contractrefnum,contractrefrev,contractrefid,siteid",
       orderBy: "-orderdate",
       limit,
       pageno,
@@ -722,8 +733,144 @@ export const maximoClient = {
   async getPurchaseOrder(ponum: string): Promise<PurchaseOrderCollection> {
     return this.queryPurchaseOrders({
       where: [`ponum=${q(ponum)}`],
-      select: "ponum,revisionnum,description,status,vendor,companies{name},formno,potype,techpic,orderdate,currencycode,totalcost,totalbasecost,siteid,vendeliverydate,poline{polinenum,itemnum,description,orderqty,unitcost,linecost,storeloc,receivedqty,budgetcode,linetype},xbgvposummary{budgetcode,description}",
+      select: "ponum,revisionnum,description,status,vendor,companies{name},formno,potype,techpic,orderdate,currencycode,totalcost,totalbasecost,contractrefnum,contractrefrev,contractrefid,siteid,vendeliverydate,poline{polinenum,itemnum,description,orderqty,unitcost,linecost,storeloc,receivedqty,budgetcode,linetype},xbgvposummary{budgetcode,description}",
     });
+  },
+
+  // ─────────────────────────────────────────────────
+  // Blanket / frame contract methods (mxapipc)
+  // ─────────────────────────────────────────────────
+
+  /**
+   * Contract value (maxvol of the effective revision) vs. the POs released against it
+   * (contractrefnum, all contract revisions, latest approved PO revision, CAN excluded).
+   * remainingValue = maxvol − committed cost (as Maximo "View Release Costs": a CLOSEd release counts only its received cost).
+   */
+  async getBlanketContract(input: GetBlanketContractInput) {
+    const { ponum, includeReleases = true } = input;
+    let contractnum = input.contractnum?.trim();
+    const formno = input.formno?.trim();
+
+    if (!contractnum && formno) {
+      const nums = [...new Set((await this.query("mxapipc", {
+        where: [`formno=${q(formno)}`, 'status!="CAN"'],
+        select: "contractnum",
+        limit: 50,
+      }, ContractCollectionSchema)).member.map((c) => c.contractnum))];
+      if (!nums.length) throw new Error(`No contract with formno ${formno} (or it is cancelled)`);
+      if (nums.length > 1) throw new Error(`formno ${formno} matches several contracts (${nums.join(", ")}) — call again with contractnum`);
+      contractnum = nums[0];
+    }
+
+    if (!contractnum && ponum) {
+      const po = (await this.queryPurchaseOrders({
+        where: [`ponum=${q(ponum)}`, 'status!="CAN"'],
+        select: "ponum,revisionnum,status,potype,contractrefnum,contractrefrev",
+      })).member[0];
+      if (!po) throw new Error(`PO ${ponum} not found (or cancelled)`);
+      if (!po.contractrefnum) {
+        return { ponum, potype: po.potype, note: `PO ${ponum} is not released against a contract (no contractrefnum).` };
+      }
+      contractnum = po.contractrefnum;
+    }
+    if (!contractnum) throw new Error("Provide contractnum, formno or ponum");
+
+    const revisions = (await this.query("mxapipc", {
+      where: [`contractnum=${q(contractnum)}`, 'status!="CAN"'],
+      select: CONTRACT_SELECT,
+      orderBy: "-revisionnum",
+      limit: 50,
+    }, ContractCollectionSchema)).member;
+    if (!revisions.length) throw new Error(`Contract ${contractnum} not found (or cancelled)`);
+
+    const effective = revisions.find((r) => r.status && CONTRACT_EFFECTIVE_STATUSES.includes(r.status)) ?? revisions[0];
+    const pending = revisions.find((r) => (r.revisionnum ?? 0) > (effective.revisionnum ?? 0));
+
+    // All non-cancelled POs referencing the contract (any contract revision).
+    const rows: PurchaseOrder[] = [];
+    for (let pageno = 1; pageno <= CONTRACT_RELEASE_MAX_PAGES; pageno++) {
+      const page = await this.query("mxpodetails", {
+        where: [`contractrefnum=${q(contractnum)}`, 'status!="CAN"'],
+        select: "ponum,revisionnum,description,status,potype,orderdate,currencycode,totalcost,totalbasecost,contractrefrev,poline{receivedtotalcost}",
+        orderBy: "-orderdate",
+        limit: CONTRACT_RELEASE_PAGE_SIZE,
+        pageno,
+      }, PurchaseOrderCollectionSchema);
+      rows.push(...page.member);
+      if (!page.responseInfo?.nextPage) break;
+      if (pageno === CONTRACT_RELEASE_MAX_PAGES) throw new Error(`Contract ${contractnum} has more than ${CONTRACT_RELEASE_MAX_PAGES * CONTRACT_RELEASE_PAGE_SIZE} PO rows — too many to total.`);
+    }
+    const releases = filterLatestApprovedRevisions(rows);
+
+    const currency = effective.currencycode;
+    const round = (n: number) => Math.round(n * 100) / 100;
+    const sameCcy = releases.filter((po) => !currency || !po.currencycode || po.currencycode === currency);
+    const otherCcy = releases.filter((po) => !sameCcy.includes(po));
+    const isApproved = (po: PurchaseOrder) => !!po.status && PO_APPROVED_STATUSES.includes(po.status);
+    const received = (po: PurchaseOrder) => (po.poline ?? []).reduce((t, l) => t + (l.receivedtotalcost ?? 0), 0);
+    // Same rule as Maximo "View Release Costs": a CLOSEd release only commits what was received;
+    // its unreceived balance goes back to the contract.
+    const committed = (po: PurchaseOrder) => (po.status === "CLOSE" ? received(po) : po.totalcost ?? 0);
+    const total = (list: PurchaseOrder[], f: (po: PurchaseOrder) => number) => round(list.reduce((t, po) => t + f(po), 0));
+
+    const committedList = sameCcy.filter(isApproved);
+    const uncommittedList = sameCcy.filter((po) => !isApproved(po));
+    const committedCost = total(committedList, committed);
+    const amountReceived = total(committedList, received);
+    const uncommittedCost = total(uncommittedList, (po) => po.totalcost ?? 0);
+    const maxvol = effective.maxvol;
+    const remaining = maxvol === undefined ? undefined : round(maxvol - committedCost);
+
+    return {
+      contractnum,
+      contractid: effective.contractid,
+      revisionnum: effective.revisionnum,
+      status: effective.status,
+      status_description: effective.status_description,
+      contracttype: effective.contracttype,
+      description: effective.description,
+      vendor: effective.vendor,
+      formno: effective.formno,
+      purchaseagent: effective.purchaseagent,
+      techpic: effective.techpic,
+      startdate: effective.startdate,
+      enddate: effective.enddate,
+      currencycode: currency,
+      contractValue: maxvol,
+      canExceedValue: effective.canexceedvolume,
+      committedCost,
+      amountReceived,
+      amountOnOrder: round(committedCost - amountReceived),
+      uncommittedCost,
+      remainingValue: remaining,
+      remainingAfterUncommitted: remaining === undefined ? undefined : round(remaining - uncommittedCost),
+      utilizationPct: maxvol ? round((committedCost / maxvol) * 100) : undefined,
+      committedReleaseCount: committedList.length,
+      uncommittedReleaseCount: uncommittedList.length,
+      ...(remaining !== undefined && remaining < 0 && {
+        exceeded: true,
+        exceededNote: `Committed releases exceed the contract value by ${round(-remaining)} ${currency ?? ""}`.trim() + " — flag this to the user.",
+      }),
+      ...(pending && {
+        pendingRevision: {
+          revisionnum: pending.revisionnum, status: pending.status, status_description: pending.status_description,
+          contractValue: pending.maxvol, enddate: pending.enddate,
+        },
+      }),
+      ...(otherCcy.length && {
+        otherCurrencyReleases: otherCcy.map((po) => ({ ponum: po.ponum, status: po.status, currencycode: po.currencycode, totalcost: po.totalcost, totalbasecost: po.totalbasecost })),
+        otherCurrencyNote: `These POs are not in ${currency} and are NOT included in committedCost / remainingValue. Convert them (convert_to_usd / get_exchange_rate) before subtracting.`,
+      }),
+      ...(includeReleases && {
+        releases: sameCcy.map((po) => ({
+          ponum: po.ponum, revisionnum: po.revisionnum, potype: po.potype, status: po.status,
+          committed: isApproved(po), orderdate: po.orderdate, description: po.description,
+          totalcost: po.totalcost, receivedCost: round(received(po)),
+          ...(isApproved(po) && { committedCost: round(committed(po)) }), contractrefrev: po.contractrefrev,
+        })),
+      }),
+      revisions: revisions.map((r) => ({ revisionnum: r.revisionnum, contractid: r.contractid, status: r.status, contractValue: r.maxvol, enddate: r.enddate })),
+    };
   },
 
   // ─────────────────────────────────────────────────

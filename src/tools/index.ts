@@ -8,6 +8,7 @@ import { getPmCoverage } from "./get-pm-coverage.js";
 import { searchPurchaseOrders } from "./search-purchase-orders.js";
 import { searchPurchaseOrdersByBudget } from "./search-purchase-orders-by-budget.js";
 import { getPurchaseOrder } from "./get-purchase-order.js";
+import { getBlanketContract } from "./get-blanket-contract.js";
 import { searchVendor } from "./search-vendor.js";
 import { getBudgetCode } from "./get-budget-code.js";
 import { getExchangeRate } from "./get-exchange-rate.js";
@@ -38,6 +39,7 @@ export const tools: Tool[] = [
   searchPurchaseOrders,
   searchPurchaseOrdersByBudget,
   getPurchaseOrder,
+  getBlanketContract,
   searchVendor,
   getBudgetCode,
   getExchangeRate,

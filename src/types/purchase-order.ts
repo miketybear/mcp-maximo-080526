@@ -34,6 +34,10 @@ export const SearchPurchaseOrdersInputSchema = {
     "IMPORTANT: 'Release Order' here is a procurement term — it is completely unrelated to a Maintenance Work Order (WO). " +
     "If the user says 'work order' in the context of a purchase or contract, they likely mean a Release Order (REL), NOT a maintenance WO."
   ),
+  contractnum: z.string().optional().describe(
+    "Blanket / frame contract number the PO was released against (exact match on contractrefnum). Example: 'H13103655'. " +
+    "Use to list the release POs of a contract. For the contract value and remaining value use get_blanket_contract instead."
+  ),
   fromDate: z.string().optional().describe("Start date for PO order date (orderdate) filtering (YYYY-MM-DD), inclusive. Example: '2026-01-01'."),
   toDate: z.string().optional().describe("End date for PO order date (orderdate) filtering (YYYY-MM-DD), inclusive. Example: '2026-12-31'."),
   vendeliveryAfter: z.string().optional().describe(
@@ -83,6 +87,7 @@ export const POLineSchema = z.object({
   linecost: z.number().optional(),
   storeloc: z.string().optional(),
   receivedqty: z.number().optional(),
+  receivedtotalcost: z.number().optional(),
   budgetcode: z.string().optional(),
   linetype: z.string().optional(),
 }).loose();
@@ -127,6 +132,9 @@ export const PurchaseOrderSchema = z.object({
   totalbasecost: z.number().optional().describe("Total Cost of PO (in base USD currency)"),
   siteid: z.string().optional(),
   vendeliverydate: z.string().optional(),
+  contractrefnum: z.string().optional().describe("Blanket / frame contract number this PO was released against"),
+  contractrefrev: z.number().optional().describe("Revision of that contract used by the release"),
+  contractrefid: z.number().optional().describe("Internal CONTRACTID of that contract revision"),
   poline: z.array(POLineSchema).optional(),
   xbgvposummary: z.array(XbgvpoSummarySchema).optional(),
 }).loose();

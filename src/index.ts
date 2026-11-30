@@ -44,7 +44,7 @@ const INSTRUCTIONS =
   "Locations / tags — 'HT-PSV-7001 thuộc hệ thống nào? Vẽ cây cha', 'Dưới HT-SK-2800 có những thiết bị gì?', " +
   "'Đếm số tag SCE theo nhóm SCE', 'Liệt kê các hệ thống chức năng (Fire Water, Cooling Medium…)'. " +
   "Purchase Orders & vendors — 'PO đã duyệt của nhà cung cấp X năm 2026', 'Chi tiết PO 12345', " +
-  "'Các PO dùng mã ngân sách Y'. " +
+  "'Các PO dùng mã ngân sách Y', 'Hợp đồng khung H13103655 còn lại bao nhiêu tiền?'. " +
   "Budget & currency — 'Ngân sách được duyệt / còn lại của mã ngân sách Y', 'Tỷ giá VND/USD hiện tại', " +
   "'Quy đổi 250 triệu VND sang USD'. " +
   "Investigations & Action Tracking (HSE) — 'Các investigation sự cố năm nay', " +

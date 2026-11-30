@@ -113,3 +113,14 @@ export type {
   MaximoRow,
   RowCollection,
 } from "./action-tracking.js";
+
+export {
+  GetBlanketContractInputSchema,
+  ContractSchema,
+  ContractCollectionSchema,
+} from "./contract.js";
+export type {
+  GetBlanketContractInput,
+  Contract,
+  ContractCollection,
+} from "./contract.js";
