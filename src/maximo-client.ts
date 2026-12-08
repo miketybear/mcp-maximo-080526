@@ -266,6 +266,20 @@ function recordKey(id: string): string {
 
 const str = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined);
 
+/** Maximo rich text (work log long descriptions) → plain text: block tags become line breaks. */
+function htmlToText(html?: string): string | undefined {
+  if (!html) return undefined;
+  const text = html
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(br|\/div|\/p|\/li|\/tr)\b[^>]*>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&quot;/g, "\"").replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+    .replace(/[ \t ]+/g, " ")
+    .split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
+  return text || undefined;
+}
+
 /** Columns searched by the free-text `query` (OSLC where has no OR, so oslc.searchTerms is used). */
 const ACT_SEARCH_ATTRS = "description,plusgactionsumm,hse_further_act,hse_root_causes";
 const INV_SEARCH_ATTRS = "description,hse_finding,hse_conseq_event";
@@ -561,9 +575,11 @@ export const maximoClient = {
     };
   },
 
-  async getWorkOrder(wonum: string, includeLabor?: boolean, includeMaterial?: boolean, includeTasks?: boolean, includeMultiAsset?: boolean): Promise<WorkOrderCollection> {
+  async getWorkOrder(wonum: string, includeLabor?: boolean, includeMaterial?: boolean, includeTasks?: boolean, includeMultiAsset?: boolean, includeWorkLog?: boolean): Promise<WorkOrderCollection> {
     const select = [
       WO_SELECT_FIELDS_DETAIL,
+      // Always fetched: the latest entry is returned by default, the full list on request.
+      "worklog{logtype,createby,createdate,description,description_longdescription}",
       includeLabor && "wplabor{laborcode,craft,skilllevel,regularhours,quantity,linecost}",
       includeMaterial && "wpmaterial{itemnum,itemqty,storeloc,description,unitcost,linecost}",
       includeTasks && "woactivity{taskid,description,status,location,estdur}",
@@ -586,6 +602,22 @@ export const maximoClient = {
         });
         (wo as Record<string, unknown>).multiassetlocci = await this.withCritical(rows);
       }
+    }
+    for (const wo of res.member) {
+      const rec = wo as Record<string, unknown>;
+      const logs = (Array.isArray(rec.worklog) ? rec.worklog as Record<string, unknown>[] : [])
+        .map((l) => ({
+          createdate: str(l.createdate),
+          createby: str(l.createby),
+          logtype: str(l.logtype),
+          summary: str(l.description),
+          details: htmlToText(str(l.description_longdescription)),
+        }))
+        .sort((a, b) => String(b.createdate ?? "").localeCompare(String(a.createdate ?? "")));
+      delete rec.worklog;
+      rec.workLogCount = logs.length;
+      if (includeWorkLog) rec.workLog = logs;
+      else if (logs[0]) rec.latestWorkLog = logs[0];
     }
     return res;
   },
