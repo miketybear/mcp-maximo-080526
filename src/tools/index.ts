@@ -9,6 +9,10 @@ import { searchPurchaseOrders } from "./search-purchase-orders.js";
 import { searchPurchaseOrdersByBudget } from "./search-purchase-orders-by-budget.js";
 import { getPurchaseOrder } from "./get-purchase-order.js";
 import { getBlanketContract } from "./get-blanket-contract.js";
+import { searchPurchaseRequisitions } from "./search-purchase-requisitions.js";
+import { getPurchaseRequisition } from "./get-purchase-requisition.js";
+import { traceProcurementChain } from "./trace-procurement-chain.js";
+import { summarizePurchaseRequisitions } from "./summarize-purchase-requisitions.js";
 import { searchVendor } from "./search-vendor.js";
 import { getBudgetCode } from "./get-budget-code.js";
 import { getExchangeRate } from "./get-exchange-rate.js";
@@ -40,6 +44,10 @@ export const tools: Tool[] = [
   searchPurchaseOrdersByBudget,
   getPurchaseOrder,
   getBlanketContract,
+  searchPurchaseRequisitions,
+  getPurchaseRequisition,
+  traceProcurementChain,
+  summarizePurchaseRequisitions,
   searchVendor,
   getBudgetCode,
   getExchangeRate,
