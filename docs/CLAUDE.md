@@ -1,6 +1,6 @@
 # Maximo MCP Server — Agent Instructions
 
-MCP server exposing IBM Maximo (BIENDONG POC) data — Work Orders, Purchase Orders, Vendors, Budget Codes, Exchange Rates — as **read-only** tools for Claude, ChatGPT and other MCP clients.
+MCP server exposing IBM Maximo (BIENDONG POC) data — Work Orders, Purchase Orders, Purchase Requisitions, Vendors, Budget Codes, Exchange Rates — as **read-only** tools for Claude, ChatGPT and other MCP clients.
 
 Production: `https://mcp-server1.biendongpoc.vn/mcp` (Docker + Nginx on Ubuntu, see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)).
 
@@ -47,6 +47,8 @@ How to add a tool: [adding_tools_guide.md](adding_tools_guide.md). SDK v2 upgrad
 - **Action Tracking / Investigations:** object structures `REP_PLUSGACT` (WORKORDER, woclass ACTTRACK, key `wonum`) and `REP_PLUSGINV` (TICKET, class INVESTIGATION, key `ticketid`); most data is in custom `hse_*` fields. Links go through RELATEDRECORD: read with `rel.relatedrecord{...}`, filter with `relatedrecord.relatedreckey=`. OSLC `where` has no `or`: free-text search uses `oslc.searchTerms` + `searchAttributes` (the `search` option of `query()`).
 - POs: results go through `filterLatestApprovedRevisions` (one row per PONUM). Keep this for any new PO query.
 - **Blanket contracts** (`get_blanket_contract`): object structure `MXAPIPC` (not `MXCONTRACT`). Contract value = `maxvol` of the revision in force (APPR / PNDREV / SUSPND / CLOSE). `totalcost` is only the sum of contract lines. Users name a contract by `formno` (e.g. `BD-OPS-2024-051`), not `contractnum` (`H1310xxxx`). Release POs link through PO `contractrefnum` / `contractrefrev` / `contractrefid`; count them across all contract revisions.
+- **Purchase Requisitions** (`search_purchase_requisitions`, `get_purchase_requisition`, `trace_procurement_chain`, `summarize_purchase_requisitions`): object structure `MXAPIPR`, key `prnum`; users quote `formno` (`MSR-26-12-007`). Type is `pr3` (MSR / SOR / COR), technical PIC is `offtechpic`. Statuses are BDPOC synonyms of PRSTATUS, grouped in `PR_STATUS_GROUPS` (`constants.ts`). Exclude `CAN` but **keep `TBPROCEED`** ("handled on another PR / PO") and always return its last memo.
+- PR memos live in `rel.wftransaction{transdate,personid,memo}`; `PRSTATUS.memo` is empty. PR lines link to the PO with `prline.ponum` / `polinenum` and to the WO with `prline.wonum2`. PO → PR can only be queried from the PR side (`mxpodetails` rejects `poline.prnum`).
 - Contract figures must match Maximo **Purchase Contracts > View Release Costs**: committed = releases in APPR / INPRG / CLOSE, but a **CLOSEd PO counts only its received cost** (sum of `poline.receivedtotalcost`), because its unreceived balance goes back to the contract. Remaining = `maxvol` − committed. Summing `totalcost` overstates usage.
 - Keep `oslc.select` lean — only the fields the tool needs. Always `lean=1` (done in `fetchMaximo`).
 - Tool `description` and `.describe()` texts are prompts for the LLM: say when to use / not use the tool, give examples, explain pagination. They matter more than code style.

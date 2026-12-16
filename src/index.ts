@@ -32,7 +32,12 @@ const INSTRUCTIONS =
   "6. Equipment-centric WO questions: many PM WOs cover several tags in their Multi Assets list (their own location is a group " +
   "or empty) — search_work_orders matches both by default (tagScope='both'). Use summarize_work_orders_by_tag for statistics " +
   "about one tag and get_pm_coverage to find tags under a location without PM, late, or without a PM plan. " +
-  "7. When the user asks what this connector / Maximo can do (e.g. 'tôi có thể làm gì với connector Maximo?', " +
+  "7. For Purchase Requisitions (PRs: MSR / SOR / COR — the purchase request raised before a PO): users quote the form number " +
+  "(e.g. MSR-26-12-007). Find PRs with search_purchase_requisitions, count them with summarize_purchase_requisitions, open one with " +
+  "get_purchase_requisition and follow PR → PO → receipt (also from a PO or a WO number) with trace_procurement_chain. " +
+  "Show statusDescription, not only the status code. Status TBPROCEED means the request was handled on another PR / PO: " +
+  "always show its lastMemo (who, when, what) and the numbers quoted in it so the user knows where to follow up. Mention overdue PRs. " +
+  "8. When the user asks what this connector / Maximo can do (e.g. 'tôi có thể làm gì với connector Maximo?', " +
   "'what can I ask?', 'hướng dẫn sử dụng'), do NOT call any tool: answer in the user's language with a short list of the " +
   "areas below, 2–3 example questions each, and note that data is read-only (nothing is changed in Maximo). " +
   "Areas and example questions: " +
@@ -45,6 +50,8 @@ const INSTRUCTIONS =
   "'Đếm số tag SCE theo nhóm SCE', 'Liệt kê các hệ thống chức năng (Fire Water, Cooling Medium…)'. " +
   "Purchase Orders & vendors — 'PO đã duyệt của nhà cung cấp X năm 2026', 'Chi tiết PO 12345', " +
   "'Các PO dùng mã ngân sách Y', 'Hợp đồng khung H13103655 còn lại bao nhiêu tiền?'. " +
+  "Purchase Requisitions (MSR / SOR / COR) — 'MSR-26-12-007 đang chờ ai duyệt?', 'PR của tôi bị trả về', " +
+  "'Số PR đã duyệt đang chờ mua theo từng buyer', 'PO H13111595 xuất phát từ MSR nào, đã nhận hàng chưa?'. " +
   "Budget & currency — 'Ngân sách được duyệt / còn lại của mã ngân sách Y', 'Tỷ giá VND/USD hiện tại', " +
   "'Quy đổi 250 triệu VND sang USD'. " +
   "Investigations & Action Tracking (HSE) — 'Các investigation sự cố năm nay', " +

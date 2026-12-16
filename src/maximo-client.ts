@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { config } from "./config.js";
-import { ACT_OPEN_STATUS, ACT_STATUS_LABEL, INV_STATUS_LABEL } from "./constants.js";
+import { ACT_OPEN_STATUS, ACT_STATUS_LABEL, INV_STATUS_LABEL, PR_OPEN_STATUS, PR_STATUS_GROUPS, PR_STATUS_LABEL, PR_TYPE_LABEL } from "./constants.js";
+import type { PrStatusGroup } from "./constants.js";
 import type {
   SearchWorkOrdersInput, WorkOrderCollection, MultiAssetRow, TagScope, WorkOrder,
   SearchPurchaseOrdersInput, SearchPurchaseOrdersByBudgetInput, PurchaseOrderCollection, PurchaseOrder,
@@ -12,6 +13,7 @@ import type {
   ActionFilter, SearchActionTrackingInput, SummarizeActionTrackingInput, GetActionTrackingInput,
   ListActionsByInvestigationInput, SearchInvestigationsInput, GetInvestigationInput, MaximoRow, RelatedRecord,
   GetBlanketContractInput, Contract,
+  PrFilter, SearchPurchaseRequisitionsInput, GetPurchaseRequisitionInput, TraceProcurementChainInput, SummarizePurchaseRequisitionsInput,
 } from "./types/index.js";
 import {
   WorkOrderCollectionSchema,
@@ -436,6 +438,167 @@ function investigationWhere(f: SearchInvestigationsInput): (string | false | und
     f.reportedAfter && `reportdate>=${oslcDate(f.reportedAfter)}`,
     f.reportedBefore && `reportdate<${oslcDate(f.reportedBefore)}`,
   ];
+}
+
+// ─────────────────────────────────────────────────
+// Purchase Requisition (MXAPIPR) helpers
+// ─────────────────────────────────────────────────
+
+const PR_OS = "mxapipr";
+/** Workflow memos live in WFTRANSACTION (PRSTATUS.memo is empty at BDPOC). */
+const PR_WF_SELECT = "rel.wftransaction{transdate,personid,memo}";
+const PR_HEADER_FIELDS =
+  "prnum,formno,description,status,pr3,requestedby,offtechpic,purchaseagent,orglocation,siteid," +
+  "issuedate,requireddate,statusdate,currencycode,totalcost,exchangerate";
+const PR_LIST_FIELDS = `${PR_HEADER_FIELDS},prline{ponum,wonum2},${PR_WF_SELECT}`;
+const PR_LINE_FIELDS =
+  "prlinenum,itemnum,description,linetype,orderqty,orderunit,unitcost,linecost,budgetcode,reqdeliverydate,wonum2,ponum,polinenum,storeloc,vendor";
+const PR_DETAIL_FIELDS =
+  `${PR_HEADER_FIELDS},shipto,priority,changedate,changeby,description_longdescription,prline{${PR_LINE_FIELDS}},` +
+  `rel.prstatus{status,changedate,changeby},rel.wftransaction{transtype,transdate,personid,memo}`;
+const PR_TRACE_FIELDS = `${PR_HEADER_FIELDS},prline{prlinenum,itemnum,description,orderqty,orderunit,linecost,wonum2,ponum,polinenum},${PR_WF_SELECT}`;
+const PR_PO_SELECT =
+  "ponum,revisionnum,description,status,vendor,companies{name},formno,potype,purchaseagent,orderdate,vendeliverydate," +
+  "currencycode,totalcost,totalbasecost,contractrefnum,poline{polinenum,itemnum,orderqty,receivedqty,linecost,receivedtotalcost}";
+
+/** groupBy option → MXAPIPR column (statusGroup is derived from status). */
+const PR_GROUP_COLUMNS = {
+  status: "status",
+  prType: "pr3",
+  requestedBy: "requestedby",
+  techPic: "offtechpic",
+  purchaseAgent: "purchaseagent",
+  orgLocation: "orglocation",
+} as const;
+
+function prStatusGroup(status: unknown): PrStatusGroup | undefined {
+  return (Object.keys(PR_STATUS_GROUPS) as PrStatusGroup[])
+    .find((g) => (PR_STATUS_GROUPS[g] as readonly string[]).includes(String(status)));
+}
+
+const isOpenPr = (status: unknown) => (PR_OPEN_STATUS as readonly string[]).includes(String(status));
+const DAY_MS = 86_400_000;
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const num = (v: unknown) => (typeof v === "number" ? v : undefined);
+const uniq = (values: unknown[]) => [...new Set(values.map(str).filter((v): v is string => !!v))];
+const orUndefined = <T>(list: T[]) => (list.length ? list : undefined);
+
+type PrLine = Record<string, unknown>;
+const prLines = (row: MaximoRow) => (Array.isArray(row.prline) ? row.prline as PrLine[] : []);
+
+/** Workflow memos, newest first. */
+function prMemos(row: MaximoRow) {
+  const tx = Array.isArray(row.wftransaction) ? row.wftransaction as Record<string, unknown>[] : [];
+  return tx
+    .filter((t) => str(t.memo)?.trim())
+    .map((t) => ({ date: str(t.transdate), by: str(t.personid), memo: String(t.memo).trim() }))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+
+/**
+ * Record numbers quoted in a memo, e.g. "PO: H13111266. BD-OPS-2024-045/2026-08-WO38" or
+ * "PR: H13109048. MSR-26-11-006 - …": keys (PR / PO / WO numbers share the 1-letter + 8-digit
+ * format), PR form numbers and contract form numbers.
+ */
+function memoReferences(memo?: string) {
+  if (!memo) return undefined;
+  const keys = uniq(memo.toUpperCase().match(/\b[A-Z]\d{8}\b/g) ?? []);
+  const formnos = uniq(memo.toUpperCase().match(/\b(?:MSR|SOR|COR)-\d{2}-\d{2}-\d{3}[A-Z]?\b/g) ?? []);
+  const contracts = uniq(memo.toUpperCase().match(/\bBD-[A-Z]+-\d{4}-\d{3}[A-Z]?\b/g) ?? []);
+  return keys.length || formnos.length || contracts.length ? { keys, formnos, contracts } : undefined;
+}
+
+/** Flatten an MXAPIPR row into the summary shape returned by PR tools. */
+function toPr(row: MaximoRow) {
+  const status = str(row.status);
+  const open = isOpenPr(status);
+  const required = str(row.requireddate);
+  const statusDate = str(row.statusdate);
+  const totalCost = num(row.totalcost);
+  const rate = num(row.exchangerate);
+  const lastMemo = prMemos(row)[0];
+  const lines = prLines(row);
+  return {
+    prnum: row.prnum,
+    formno: row.formno,
+    description: row.description,
+    prType: row.pr3,
+    prTypeDescription: PR_TYPE_LABEL[String(row.pr3)],
+    status,
+    statusDescription: PR_STATUS_LABEL[String(status)] ?? row.status_description,
+    statusGroup: prStatusGroup(status),
+    requestedBy: row.requestedby,
+    techPic: row.offtechpic,
+    purchaseAgent: row.purchaseagent,
+    orgLocation: row.orglocation,
+    issueDate: row.issuedate,
+    requiredDate: required,
+    statusDate,
+    daysInStatus: open && statusDate ? Math.floor((Date.now() - new Date(statusDate).getTime()) / DAY_MS) : undefined,
+    overdue: open && required && new Date(required).getTime() < Date.now() ? true : undefined,
+    currency: row.currencycode,
+    totalCost,
+    totalCostUsd: totalCost !== undefined && rate !== undefined ? round2(totalCost * rate) : undefined,
+    poNumbers: orUndefined(uniq(lines.map((l) => l.ponum))),
+    woNumbers: orUndefined(uniq(lines.map((l) => l.wonum2))),
+    lastMemo,
+    memoReferences: status === "TBPROCEED" ? memoReferences(lastMemo?.memo) : undefined,
+  };
+}
+
+/** Build the MXAPIPR where clause shared by search and summarize. CAN is always excluded. */
+function prWhere(f: PrFilter): (string | false | undefined)[] {
+  const statuses: readonly string[] | undefined =
+    f.status ?? (f.statusGroup ? PR_STATUS_GROUPS[f.statusGroup] : f.openOnly || f.overdue ? PR_OPEN_STATUS : undefined);
+  return [
+    `status!="CAN"`,
+    statuses && `status in [${statuses.map(q).join(",")}]`,
+    f.formno && `formno=${like(f.formno.toUpperCase())}`,
+    f.description && `description=${like(f.description)}`,
+    f.prType && `pr3=${q(f.prType)}`,
+    f.requestedBy && `requestedby=${q(f.requestedBy.toUpperCase())}`,
+    f.techPic && `offtechpic=${q(f.techPic.toUpperCase())}`,
+    f.purchaseAgent && `purchaseagent=${q(f.purchaseAgent.toUpperCase())}`,
+    f.orgLocation && `orglocation=${q(f.orgLocation)}`,
+    f.budgetcode && `prline.budgetcode=${like(f.budgetcode.toUpperCase())}`,
+    f.wonum && `prline.wonum2=${q(f.wonum.toUpperCase())}`,
+    f.ponum && `prline.ponum=${q(f.ponum.toUpperCase())}`,
+    f.itemnum && `prline.itemnum=${q(f.itemnum)}`,
+    f.issuedAfter && `issuedate>=${oslcDate(f.issuedAfter)}`,
+    f.issuedBefore && `issuedate<${oslcDate(f.issuedBefore)}`,
+    f.overdue && `requireddate<${oslcNow()}`,
+  ];
+}
+
+/** PO summary with receiving progress (from the latest approved revision). */
+function toPrPo(po: PurchaseOrder, withLines: boolean) {
+  const lines = po.poline ?? [];
+  const full = lines.filter((l) => (l.orderqty ?? 0) > 0 && (l.receivedqty ?? 0) >= (l.orderqty ?? 0)).length;
+  const any = lines.some((l) => (l.receivedqty ?? 0) > 0);
+  return {
+    ponum: po.ponum,
+    revisionnum: po.revisionnum,
+    formno: po.formno,
+    description: po.description,
+    status: po.status,
+    potype: po.potype,
+    vendor: po.vendor,
+    vendorName: po.companies?.[0]?.name,
+    purchaseAgent: po.purchaseagent,
+    orderDate: po.orderdate,
+    vendorDeliveryDate: po.vendeliverydate,
+    currency: po.currencycode,
+    totalCost: po.totalcost,
+    totalCostUsd: po.totalbasecost,
+    contractnum: po.contractrefnum,
+    receipt: lines.length
+      ? (full === lines.length ? "fully received" : any ? "partially received" : "not received")
+      : undefined,
+    receivedLines: lines.length ? `${full}/${lines.length}` : undefined,
+    lines: withLines
+      ? lines.map((l) => ({ polinenum: l.polinenum, itemnum: l.itemnum, orderqty: l.orderqty, receivedqty: l.receivedqty, linecost: l.linecost }))
+      : undefined,
+  };
 }
 
 export const maximoClient = {
@@ -1581,6 +1744,201 @@ export const maximoClient = {
         byStatus: statusCounts,
       },
       actions: await this.withCritical(actions),
+    };
+  },
+
+  // ─────────────────────────────────────────────────
+  // Purchase Requisition methods (mxapipr) — CAN is always excluded
+  // ─────────────────────────────────────────────────
+
+  async searchPurchaseRequisitions(input: SearchPurchaseRequisitionsInput) {
+    const { limit = 10, pageno, ...filter } = input;
+    const res = await this.query(PR_OS, {
+      where: prWhere(filter),
+      select: PR_LIST_FIELDS,
+      orderBy: filter.overdue ? "+requireddate" : "-issuedate",
+      limit,
+      pageno,
+    }, RowCollectionSchema);
+    return { responseInfo: pagingInfo(res.responseInfo), member: res.member.map(toPr) };
+  },
+
+  async summarizePurchaseRequisitions(input: SummarizePurchaseRequisitionsInput) {
+    const { groupBy, ...filter } = input;
+    const wantGroup = groupBy.includes("statusGroup");
+    const wantStatus = groupBy.includes("status");
+    const cols = groupBy.filter((k): k is Exclude<typeof k, "statusGroup"> => k !== "statusGroup");
+    if (wantGroup && !wantStatus) cols.unshift("status");
+    const res = await this.groupCount(PR_OS, prWhere(filter), PR_GROUP_COLUMNS, cols, undefined, PR_STATUS_LABEL);
+    if (!wantGroup) return res;
+
+    // statusGroup is not a Maximo column: derive it from status, then merge groups.
+    const merged = new Map<string, Record<string, unknown>>();
+    for (const g of res.groups) {
+      const row: Record<string, unknown> = {};
+      for (const k of groupBy) row[k] = k === "statusGroup" ? prStatusGroup(g.status) ?? "(other)" : g[k];
+      if (wantStatus) row.statusDescription = g.statusDescription;
+      for (const k of groupBy) if (k !== "status" && k !== "statusGroup" && g[`${k}Description`]) row[`${k}Description`] = g[`${k}Description`];
+      const key = JSON.stringify(groupBy.map((k) => row[k]));
+      const prev = merged.get(key);
+      if (prev) prev.count = (prev.count as number) + (g.count as number);
+      else merged.set(key, { ...row, count: g.count });
+    }
+    const groups = [...merged.values()].sort((a, b) => (b.count as number) - (a.count as number));
+    return { groupBy, totalCount: res.totalCount, groupCount: groups.length, groups };
+  },
+
+  /** PR rows by prnum, else by form number (several PRs may share one formno). */
+  async findPrRows(id: string, select: string): Promise<MaximoRow[]> {
+    const key = id.trim().toUpperCase();
+    for (const col of ["prnum", "formno"]) {
+      const res = await this.query(PR_OS, { where: [`${col}=${q(key)}`, `status!="CAN"`], select, limit: 20 }, RowCollectionSchema);
+      if (res.member.length) return res.member;
+    }
+    throw new Error(`Purchase requisition ${id} not found (or cancelled)`);
+  },
+
+  /** Latest approved revision of each PO (CAN excluded), with receiving progress. */
+  async prPurchaseOrders(ponums: string[], withLines: boolean) {
+    if (!ponums.length) return [];
+    const res = await this.queryPurchaseOrders({
+      where: ['status!="CAN"', `ponum in [${ponums.map(q).join(",")}]`],
+      select: PR_PO_SELECT,
+      limit: 200,
+    });
+    return res.member.map((po) => toPrPo(po, withLines));
+  },
+
+  /** Short WO summaries (with SCE / PCE label) for the WOs PR lines were raised for. */
+  async prWorkOrders(wonums: string[]) {
+    if (!wonums.length) return [];
+    const res = await this.query("oslcmxwodetail", {
+      where: [`wonum in [${wonums.map(q).join(",")}]`],
+      select: "wonum,description,status,worktype,location",
+      limit: wonums.length,
+    }, RowCollectionSchema);
+    return this.withCritical(res.member.map((w) => ({
+      wonum: w.wonum, description: w.description, status: w.status, worktype: w.worktype, location: w.location,
+    })));
+  },
+
+  async getPurchaseRequisition(input: GetPurchaseRequisitionInput) {
+    const rows = await this.findPrRows(input.id, PR_DETAIL_FIELDS);
+    if (rows.length > 1) {
+      return {
+        message: `${rows.length} PRs share form number ${input.id}. Call get_purchase_requisition again with one prnum.`,
+        matches: rows.map(toPr),
+      };
+    }
+    const row = rows[0];
+    const lines = prLines(row);
+    const ponums = uniq(lines.map((l) => l.ponum));
+    const wonums = uniq(lines.map((l) => l.wonum2));
+    const [purchaseOrders, workOrders] = await Promise.all([this.prPurchaseOrders(ponums, false), this.prWorkOrders(wonums)]);
+    const history = (Array.isArray(row.prstatus) ? row.prstatus as Record<string, unknown>[] : [])
+      .map((s) => ({ status: s.status, statusDescription: PR_STATUS_LABEL[String(s.status)], date: str(s.changedate), by: s.changeby }))
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const memos = prMemos(row);
+    return {
+      ...toPr(row),
+      memoReferences: memoReferences(memos[0]?.memo),
+      shipTo: row.shipto,
+      priority: row.priority_description ?? row.priority,
+      longDescription: htmlToText(str(row.description_longdescription)),
+      lines: lines
+        .map((l) => ({
+          prlinenum: l.prlinenum, itemnum: l.itemnum, description: l.description, linetype: l.linetype,
+          orderqty: l.orderqty, orderunit: l.orderunit, unitcost: l.unitcost, linecost: l.linecost,
+          budgetcode: l.budgetcode, requiredDeliveryDate: l.reqdeliverydate, storeloc: l.storeloc, vendor: l.vendor,
+          wonum: l.wonum2, ponum: l.ponum, polinenum: l.polinenum,
+        }))
+        .sort((a, b) => Number(a.prlinenum ?? 0) - Number(b.prlinenum ?? 0)),
+      purchaseOrders,
+      workOrders,
+      statusHistory: history,
+      workflowMemos: memos,
+    };
+  },
+
+  /**
+   * PR → PO → receiving chain, starting from a PR (prnum / formno), a PO or a WO.
+   * PRs in TBPROCEED are followed one hop to the PR / PO numbers quoted in their last memo.
+   */
+  async traceProcurementChain(input: TraceProcurementChainInput) {
+    const { prnum, ponum, wonum } = input;
+    if ([prnum, ponum, wonum].filter(Boolean).length !== 1) throw new Error("Give exactly one of prnum, ponum or wonum");
+
+    const byLink = async (col: string, value: string) =>
+      (await this.query(PR_OS, { where: [`${col}=${q(value.trim().toUpperCase())}`, `status!="CAN"`], select: PR_TRACE_FIELDS, limit: 50 }, RowCollectionSchema)).member;
+    const startRows = prnum ? await this.findPrRows(prnum, PR_TRACE_FIELDS)
+      : ponum ? await byLink("prline.ponum", ponum)
+      : await byLink("prline.wonum2", wonum!);
+
+    // Follow TBPROCEED memos one hop: quoted keys may be PRs or POs (same number format).
+    const seen = new Set(startRows.map((r) => String(r.prnum)));
+    const refs = startRows.filter((r) => r.status === "TBPROCEED").map((r) => memoReferences(prMemos(r)[0]?.memo)).filter((r) => !!r);
+    const refKeys = uniq(refs.flatMap((r) => r.keys));
+    const refFormnos = uniq(refs.flatMap((r) => r.formnos));
+    const followed: MaximoRow[] = [];
+    for (const [col, values] of [["prnum", refKeys], ["formno", refFormnos]] as const) {
+      if (!values.length) continue;
+      const res = await this.query(PR_OS, { where: [`${col} in [${values.map(q).join(",")}]`, `status!="CAN"`], select: PR_TRACE_FIELDS, limit: 50 }, RowCollectionSchema);
+      for (const r of res.member) if (!seen.has(String(r.prnum))) { seen.add(String(r.prnum)); followed.push(r); }
+    }
+
+    const allRows = [...startRows, ...followed];
+    const ponums = uniq([...allRows.flatMap((r) => prLines(r).map((l) => l.ponum)), ...refKeys, ...(ponum ? [ponum.toUpperCase()] : [])]);
+    const wonums = uniq(allRows.flatMap((r) => prLines(r).map((l) => l.wonum2)));
+    const [purchaseOrders, workOrders] = await Promise.all([this.prPurchaseOrders(ponums, true), this.prWorkOrders(wonums)]);
+    const poByNum = new Map(purchaseOrders.map((p) => [String(p.ponum), p]));
+
+    const toChain = (row: MaximoRow, via?: string) => {
+      const lines = prLines(row).map((l) => {
+        const po = str(l.ponum) ? poByNum.get(String(l.ponum)) : undefined;
+        const pol = po?.lines?.find((x) => x.polinenum === l.polinenum);
+        return {
+          prlinenum: l.prlinenum, itemnum: l.itemnum, description: l.description, orderqty: l.orderqty, orderunit: l.orderunit,
+          linecost: l.linecost, wonum: l.wonum2, ponum: l.ponum, polinenum: l.polinenum,
+          poStatus: po?.status, receivedqty: pol?.receivedqty,
+        };
+      }).sort((a, b) => Number(a.prlinenum ?? 0) - Number(b.prlinenum ?? 0));
+      const transferred = row.status === "TBPROCEED";
+      const refs = transferred ? memoReferences(prMemos(row)[0]?.memo) : undefined;
+      const continuedOn = refs && {
+        purchaseOrders: orUndefined(refs.keys.filter((k) => poByNum.has(k))),
+        requisitions: orUndefined(followed.filter((f) => refs.keys.includes(String(f.prnum)) || refs.formnos.includes(String(f.formno))).map((f) => String(f.prnum))),
+      };
+      return {
+        ...toPr(row),
+        followedFrom: via,
+        continuedOn: continuedOn && (continuedOn.purchaseOrders || continuedOn.requisitions) ? continuedOn : undefined,
+        // Lines of a transferred PR are handled elsewhere, so they are not "waiting for a PO".
+        linesWithoutPo: transferred ? undefined : lines.filter((l) => !l.ponum).length,
+        lines,
+      };
+    };
+    const followedFrom = (r: MaximoRow) => {
+      const src = startRows.find((s) => {
+        const m = memoReferences(prMemos(s)[0]?.memo);
+        return m && (m.keys.includes(String(r.prnum)) || m.formnos.includes(String(r.formno)));
+      });
+      return src ? `memo of ${src.prnum}` : undefined;
+    };
+
+    const requisitions = [...startRows.map((r) => toChain(r)), ...followed.map((r) => toChain(r, followedFrom(r)))];
+    return {
+      start: prnum ? { prnum } : ponum ? { ponum } : { wonum },
+      summary: {
+        requisitions: requisitions.length,
+        transferred: requisitions.filter((r) => r.status === "TBPROCEED").length,
+        linesWithoutPo: requisitions.reduce((n, r) => n + (r.linesWithoutPo ?? 0), 0),
+        purchaseOrders: purchaseOrders.length,
+        fullyReceivedPOs: purchaseOrders.filter((p) => p.receipt === "fully received").length,
+      },
+      requisitions,
+      purchaseOrders: purchaseOrders.map(({ lines, ...p }) => p),
+      workOrders: orUndefined(workOrders),
+      notFound: orUndefined(ponums.filter((p) => !poByNum.has(p) && !seen.has(p))),
     };
   },
 };

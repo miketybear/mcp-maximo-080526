@@ -124,3 +124,19 @@ export type {
   Contract,
   ContractCollection,
 } from "./contract.js";
+
+export {
+  SearchPurchaseRequisitionsInputSchema,
+  GetPurchaseRequisitionInputSchema,
+  TraceProcurementChainInputSchema,
+  SummarizePurchaseRequisitionsInputSchema,
+  PR_GROUP_KEYS,
+} from "./purchase-requisition.js";
+export type {
+  SearchPurchaseRequisitionsInput,
+  GetPurchaseRequisitionInput,
+  TraceProcurementChainInput,
+  SummarizePurchaseRequisitionsInput,
+  PrFilter,
+  PrGroupKey,
+} from "./purchase-requisition.js";

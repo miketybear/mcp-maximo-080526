@@ -98,3 +98,76 @@ export const INV_STATUS_LABEL: Record<string, string> = {
   WCLOSED: "Waiting closed",
   CLOSED: "Closed",
 };
+
+/**
+ * Purchase Requisition (PR, object structure MXAPIPR) statuses — the BDPOC synonyms of the
+ * PRSTATUS domain. CAN is intentionally omitted. TBPROCEED ("To be proceeded on another PR",
+ * internally a CAN synonym) IS kept: users need to see that the request was handled on
+ * another PR / PO, and its last workflow memo says which one.
+ */
+export const PR_STATUS = [
+  "WAPPR", "WPTLRV", "WMTNSRV", "WOSPRLM", "WOFPRSPV", "WOFPRMC", "WOFPROIM",
+  "WAPPRCA", "WAPPRTGD", "WAPPRGD", "WAPPRDGD", "WPRPVN", "WPRPAC",
+  "RTNSPV", "RTNMC", "RTNOIM", "RTNPRLM", "RTNPRLDM", "RTNPRCA", "RTNPRTGD", "RTNPRGD", "RTNPRDGD", "RTNPVN", "RTNPAC", "RTNCC",
+  "PRAPPRLGM", "OFPRAPPR", "PVNAPPR", "PACAPPR", "PRAPPRGD", "APPR", "WPURCHASE",
+  "TBPROCEED", "CLOSE",
+] as const;
+
+/** Readable groups of PR statuses (a workflow has many steps; users think in these stages). */
+export const PR_STATUS_GROUPS = {
+  pendingApproval: ["WAPPR", "WPTLRV", "WMTNSRV", "WOSPRLM", "WOFPRSPV", "WOFPRMC", "WOFPROIM", "WAPPRCA", "WAPPRTGD", "WAPPRGD", "WAPPRDGD", "WPRPVN", "WPRPAC"],
+  returned: ["RTNSPV", "RTNMC", "RTNOIM", "RTNPRLM", "RTNPRLDM", "RTNPRCA", "RTNPRTGD", "RTNPRGD", "RTNPRDGD", "RTNPVN", "RTNPAC", "RTNCC"],
+  approved: ["PRAPPRLGM", "OFPRAPPR", "PVNAPPR", "PACAPPR", "PRAPPRGD", "APPR", "WPURCHASE"],
+  transferred: ["TBPROCEED"],
+  closed: ["CLOSE"],
+} as const satisfies Record<string, readonly (typeof PR_STATUS)[number][]>;
+export type PrStatusGroup = keyof typeof PR_STATUS_GROUPS;
+export const PR_STATUS_GROUP_KEYS = Object.keys(PR_STATUS_GROUPS) as [PrStatusGroup, ...PrStatusGroup[]];
+/** Statuses of PRs still being worked on (not CLOSE, not TBPROCEED). */
+export const PR_OPEN_STATUS = [...PR_STATUS_GROUPS.pendingApproval, ...PR_STATUS_GROUPS.returned, ...PR_STATUS_GROUPS.approved];
+
+/** PR types (custom field pr3). */
+export const PR_TYPE = ["MSR", "SOR", "COR"] as const;
+export const PR_TYPE_LABEL: Record<string, string> = {
+  MSR: "Material Service Request",
+  SOR: "Small Order Request",
+  COR: "Call Out Request",
+};
+
+/** PR status descriptions (PRSTATUS domain synonyms). */
+export const PR_STATUS_LABEL: Record<string, string> = {
+  WAPPR: "Waiting on approval",
+  WPTLRV: "Waiting for Team Leader to review and approve",
+  WMTNSRV: "Waiting for Maintenance Superintendent to review and approve",
+  WOSPRLM: "Waiting for Line Manager to review and approve",
+  WOFPRSPV: "Waiting for Off-Shore Supervisor to review and approve",
+  WOFPRMC: "Waiting for Off-Shore Material Controller to review and approve",
+  WOFPROIM: "Waiting for OIM/DOIM to review and approve",
+  WAPPRCA: "Waiting for Chief Accountant to review and approve",
+  WAPPRTGD: "Waiting for Technical GD to review and approve",
+  WAPPRGD: "Waiting for General Director to review and approve",
+  WAPPRDGD: "Waiting for Deputy General Director to review and approve",
+  WPRPVN: "Waiting for PVN to review and approve",
+  WPRPAC: "Waiting for BDPOC PAC to review and approve",
+  RTNSPV: "Returned by Supervisor for editing",
+  RTNMC: "Returned by Material Control for editing",
+  RTNOIM: "Returned by OIM for editing",
+  RTNPRLM: "Returned by Line Manager for editing",
+  RTNPRLDM: "Returned by Line Deputy Manager for editing",
+  RTNPRCA: "Returned by Chief Accountant for editing",
+  RTNPRTGD: "Returned by Technical GD for editing",
+  RTNPRGD: "Returned by General Director for editing",
+  RTNPRDGD: "Returned by Deputy GD for editing",
+  RTNPVN: "Returned by PVN for editing",
+  RTNPAC: "Returned by PAC for editing",
+  RTNCC: "Returned by C&C for editing",
+  PRAPPRLGM: "Approved by Line Manager",
+  OFPRAPPR: "Off-Shore MSR approved",
+  PVNAPPR: "Approved by PVN",
+  PACAPPR: "Approved by PAC",
+  PRAPPRGD: "Approved by General Director",
+  APPR: "Approved",
+  WPURCHASE: "Approved, waiting for purchase",
+  TBPROCEED: "To be proceeded on another PR / PO",
+  CLOSE: "Closed",
+};
