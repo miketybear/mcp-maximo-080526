@@ -32,6 +32,9 @@ export type {
   XbgvpoSummary,
 } from "./purchase-order.js";
 
+export { SearchPersonInputSchema } from "./person.js";
+export type { SearchPersonInput } from "./person.js";
+
 export {
   SearchVendorInputSchema,
   VendorSchema,

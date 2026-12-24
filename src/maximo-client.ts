@@ -5,7 +5,7 @@ import type { PrStatusGroup } from "./constants.js";
 import type {
   SearchWorkOrdersInput, WorkOrderCollection, MultiAssetRow, TagScope, WorkOrder,
   SearchPurchaseOrdersInput, SearchPurchaseOrdersByBudgetInput, PurchaseOrderCollection, PurchaseOrder,
-  SearchVendorInput, VendorCollection,
+  SearchVendorInput, VendorCollection, SearchPersonInput,
   GetBudgetCodeInput, BudgetCode, BudgetCodeCollection,
   ExchangeRateLookupResult,
   SearchLocationsInput, GetLocationChildrenInput, GetLocationAncestorsInput, ListLocationSystemsInput,
@@ -601,6 +601,13 @@ function toPrPo(po: PurchaseOrder, withLines: boolean) {
   };
 }
 
+/** Work-related PERSON fields only: never add birth date, gender, address, phone or card fields. */
+const PERSON_SELECT =
+  "personid,displayname,title,department,ct_discipline,wlocation,status,primaryemail,supervisor,delegate,delegatefromdate,delegatetodate";
+/** Most names are stored without Vietnamese accents. */
+const stripAccents = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D");
+const inList = (col: string, values: string[]) => `${col} in [${values.map(q).join(",")}]`;
+
 /** Budget code without its year and group filler: "BD1-O3***-2027" → "BD1-O3", "BD1-O3100-2027" → "BD1-O31", "BDPOC-2027" → "". */
 const budgetGroupPrefix = (code: string) => code.replace(/-\d{4}$/, "").replace(/^BDPOC$/, "").replace(/(?<=-[A-Z]\d*)[*0]+$/, "");
 
@@ -1126,6 +1133,72 @@ export const maximoClient = {
       limit,
       pageno,
     }, VendorCollectionSchema);
+  },
+
+  // ─────────────────────────────────────────────────
+  // Person methods (mxapiperson)
+  // ─────────────────────────────────────────────────
+
+  /** Search people; supervisor and delegate codes are resolved to names with a second query. */
+  async searchPeople(input: SearchPersonInput) {
+    const { name, title, department, discipline, limit = 20, pageno } = input;
+    const personids = input.personids && uniq(input.personids.map((p) => p.trim().toUpperCase()));
+    const supervisor = input.supervisor?.trim().toUpperCase();
+    if (!personids?.length && ![name, title, department, discipline, supervisor].some((v) => v?.trim())) {
+      throw new Error("Provide at least one filter: personids, name, title, department, discipline or supervisor");
+    }
+    const status = input.status ?? (personids?.length ? "ALL" : "ACTIVE");
+
+    const search = (nameText?: string) => this.query("mxapiperson", {
+      where: [
+        !!personids?.length && inList("personid", personids),
+        ...(nameText ?? "").split(/\s+/).filter(Boolean).map((word) => `displayname=${like(word)}`),
+        title && `title=${like(title.trim())}`,
+        department && `department=${q(department)}`,
+        discipline && `ct_discipline=${q(discipline)}`,
+        supervisor && `supervisor=${q(supervisor)}`,
+        status !== "ALL" && `status=${q(status)}`,
+      ],
+      select: PERSON_SELECT,
+      orderBy: "+displayname",
+      limit: personids?.length ? 50 : limit,
+      pageno,
+    }, RowCollectionSchema);
+
+    const plainName = name && stripAccents(name);
+    let res = await search(plainName);
+    // A few names are stored with accents.
+    if (!res.member.length && name && plainName !== name) res = await search(name.normalize("NFC"));
+
+    const related = uniq(res.member.flatMap((p) => [p.supervisor, p.delegate]));
+    const names = new Map(related.length
+      ? (await this.query("mxapiperson", {
+          where: [inList("personid", related)], select: "personid,displayname", limit: related.length,
+        }, RowCollectionSchema)).member.map((p) => [String(p.personid), str(p.displayname)])
+      : []);
+
+    const found = new Set(res.member.map((p) => String(p.personid)));
+    return {
+      member: res.member.map((p) => ({
+        personid: p.personid,
+        name: p.displayname,
+        title: p.title,
+        department: p.department,
+        departmentName: p.department_description,
+        discipline: p.ct_discipline,
+        workLocation: p.wlocation,
+        status: p.status,
+        email: p.primaryemail,
+        supervisor: p.supervisor,
+        supervisorName: names.get(String(p.supervisor)),
+        delegate: p.delegate,
+        delegateName: names.get(String(p.delegate)),
+        delegateFrom: p.delegatefromdate,
+        delegateTo: p.delegatetodate,
+      })),
+      notFound: personids && orUndefined(personids.filter((id) => !found.has(id))),
+      responseInfo: pagingInfo(res.responseInfo),
+    };
   },
 
   // ─────────────────────────────────────────────────
