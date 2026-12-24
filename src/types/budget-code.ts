@@ -44,12 +44,14 @@ export type GetBudgetCodeInput = z.infer<z.ZodObject<typeof GetBudgetCodeInputSc
 export const BudgetCodeSchema = z.object({
   /** The budget code identifier. */
   budgetcode: z.string(),
+  /** What the budget is for (blank on a few records). */
+  description: z.string().optional(),
   /** Parent budget code (hierarchical relationship). */
   parentcode: z.string().optional(),
+  /** True = parent (roll-up) code; its amounts are recalculated from its detail codes (see getBudgetCodes). */
+  haschild: z.boolean().optional(),
   /** The fiscal/budget year this record applies to. */
   budgetyear: z.coerce.number().optional(),
-  /** Lifecycle status of the budget code (e.g. ACTIVE, INACTIVE). */
-  status: z.string().optional(),
   /** Department code that owns this budget. */
   deptcode: z.string().optional(),
   /** Person responsible for managing this budget (budget custodian). */

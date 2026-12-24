@@ -6,7 +6,7 @@ import type {
   SearchWorkOrdersInput, WorkOrderCollection, MultiAssetRow, TagScope, WorkOrder,
   SearchPurchaseOrdersInput, SearchPurchaseOrdersByBudgetInput, PurchaseOrderCollection, PurchaseOrder,
   SearchVendorInput, VendorCollection,
-  GetBudgetCodeInput, BudgetCodeCollection,
+  GetBudgetCodeInput, BudgetCode, BudgetCodeCollection,
   ExchangeRateLookupResult,
   SearchLocationsInput, GetLocationChildrenInput, GetLocationAncestorsInput, ListLocationSystemsInput,
   LocHierarchyRow, LocHierarchyCollection, LocationNode, LocationAttrs,
@@ -601,6 +601,52 @@ function toPrPo(po: PurchaseOrder, withLines: boolean) {
   };
 }
 
+/** Budget code without its year and group filler: "BD1-O3***-2027" → "BD1-O3", "BD1-O3100-2027" → "BD1-O31", "BDPOC-2027" → "". */
+const budgetGroupPrefix = (code: string) => code.replace(/-\d{4}$/, "").replace(/^BDPOC$/, "").replace(/(?<=-[A-Z]\d*)[*0]+$/, "");
+
+/** Returns a function giving a parent code's amounts as the sum of the detail codes (all levels) below it. */
+function budgetRollUp(rows: BudgetCode[]) {
+  const codes = new Set(rows.map((r) => r.budgetcode));
+  const childrenOf = new Map<string, BudgetCode[]>();
+  for (const r of rows) {
+    if (r.parentcode) childrenOf.set(r.parentcode, [...(childrenOf.get(r.parentcode) ?? []), r]);
+  }
+  const details = (code: string, seen = new Set<string>()): BudgetCode[] => {
+    if (seen.has(code)) return [];
+    seen.add(code);
+    return (childrenOf.get(code) ?? []).flatMap((c) => (c.haschild ? details(c.budgetcode, seen) : [c]));
+  };
+  // Codes whose parentcode does not exist in Maximo: no parent total can include them.
+  const unlinked = rows
+    .filter((r) => r.parentcode && !codes.has(r.parentcode))
+    .flatMap((r) => (r.haschild ? details(r.budgetcode) : [r]));
+  const total = (list: BudgetCode[], key: "approvedamt" | "utilizedamt" | "sbmtremain") =>
+    round2(list.reduce((sum, r) => sum + (r[key] ?? 0), 0));
+
+  return (parent: BudgetCode) => {
+    const below = details(parent.budgetcode);
+    const included = new Set(below.map((r) => r.budgetcode));
+    const prefix = budgetGroupPrefix(parent.budgetcode);
+    const missing = unlinked.filter((r) =>
+      r.budgetyear === parent.budgetyear && r.budgetcode.startsWith(prefix) && !included.has(r.budgetcode));
+    return {
+      approvedamt: total(below, "approvedamt"),
+      utilizedamt: total(below, "utilizedamt"),
+      sbmtremain: total(below, "sbmtremain"),
+      detailCodeCount: below.length,
+      notIncluded: missing.length
+        ? {
+            reason: "Detail codes that look like part of this group but are not linked to it (their parent code does not exist in Maximo)",
+            budgetcodes: missing.map((r) => r.budgetcode),
+            approvedamt: total(missing, "approvedamt"),
+            utilizedamt: total(missing, "utilizedamt"),
+            sbmtremain: total(missing, "sbmtremain"),
+          }
+        : undefined,
+    };
+  };
+}
+
 export const maximoClient = {
   async fetchMaximo(endpoint: string, params: Record<string, string | number | undefined> = {}) {
     const url = new URL(`${config.baseUrl}${endpoint}`);
@@ -1086,16 +1132,39 @@ export const maximoClient = {
   // Budget Code methods (oslcmxbudget)
   // ─────────────────────────────────────────────────
 
-  /** Search Budget Codes by budgetcode (partial match also matches an exact code). */
+  /**
+   * Search Budget Codes by budgetcode (partial match also matches an exact code).
+   * Amounts typed on parent codes are unreliable in Maximo, so they are replaced by the
+   * sum of all detail codes below the parent.
+   */
   async getBudgetCodes(input: GetBudgetCodeInput): Promise<BudgetCodeCollection> {
     const { budgetcode, limit = 10, pageno } = input;
-    return this.query("oslcmxbudget", {
+    const result = await this.query("oslcmxbudget", {
       where: [`budgetcode=${like(budgetcode)}`],
-      select: "budgetcode,parentcode,budgetyear,status,deptcode,custodian,approvedamt,utilizedamt,sbmtremain",
+      select: "budgetcode,description,parentcode,haschild,budgetyear,deptcode,custodian,approvedamt,utilizedamt,sbmtremain",
       orderBy: "+budgetcode",
       limit,
       pageno,
     }, BudgetCodeCollectionSchema);
+    if (!result.member.some((b) => b.haschild)) return result;
+
+    const rollUp = budgetRollUp(await this.getBudgetTree());
+    return { ...result, member: result.member.map((b) => (b.haschild ? { ...b, ...rollUp(b) } : b)) };
+  },
+
+  /** Every budget code (about 1,100 rows): some children sit in another budget year than their parent, so the year cannot be used as a filter. */
+  async getBudgetTree(): Promise<BudgetCode[]> {
+    const rows: BudgetCode[] = [];
+    for (let pageno = 1; ; pageno++) {
+      const res = await this.query("oslcmxbudget", {
+        select: "budgetcode,parentcode,haschild,budgetyear,approvedamt,utilizedamt,sbmtremain",
+        orderBy: "+budgetcode",
+        limit: 1000,
+        pageno,
+      }, BudgetCodeCollectionSchema);
+      rows.push(...res.member);
+      if (pageno >= (res.responseInfo?.totalPages ?? 1)) return rows;
+    }
   },
 
   // ─────────────────────────────────────────────────
