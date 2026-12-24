@@ -37,7 +37,9 @@ const INSTRUCTIONS =
   "get_purchase_requisition and follow PR → PO → receipt (also from a PO or a WO number) with trace_procurement_chain. " +
   "Show statusDescription, not only the status code. Status TBPROCEED means the request was handled on another PR / PO: " +
   "always show its lastMemo (who, when, what) and the numbers quoted in it so the user knows where to follow up. Mention overdue PRs. " +
-  "8. When the user asks what this connector / Maximo can do (e.g. 'tôi có thể làm gì với connector Maximo?', " +
+  "8. For people: other tools return person codes (techpic, purchaseagent, requester, custodian, PIC). Use search_person to turn codes into names " +
+  "(all codes in one call) and to find the code when the user gives a person's name. " +
+  "9. When the user asks what this connector / Maximo can do (e.g. 'tôi có thể làm gì với connector Maximo?', " +
   "'what can I ask?', 'hướng dẫn sử dụng'), do NOT call any tool: answer in the user's language with a short list of the " +
   "areas below, 2–3 example questions each, and note that data is read-only (nothing is changed in Maximo). " +
   "Areas and example questions: " +
@@ -52,6 +54,7 @@ const INSTRUCTIONS =
   "'Các PO dùng mã ngân sách Y', 'Hợp đồng khung H13103655 còn lại bao nhiêu tiền?'. " +
   "Purchase Requisitions (MSR / SOR / COR) — 'MSR-26-12-007 đang chờ ai duyệt?', 'PR của tôi bị trả về', " +
   "'Số PR đã duyệt đang chờ mua theo từng buyer', 'PO H13111595 xuất phát từ MSR nào, đã nhận hàng chưa?'. " +
+  "People — 'CUONGLV là ai?', 'Phòng HSE có những ai?', 'Mã Maximo của anh Nguyễn Văn A?'. " +
   "Budget & currency — 'Ngân sách được duyệt / còn lại của mã ngân sách Y', 'Tỷ giá VND/USD hiện tại', " +
   "'Quy đổi 250 triệu VND sang USD'. " +
   "Investigations & Action Tracking (HSE) — 'Các investigation sự cố năm nay', " +

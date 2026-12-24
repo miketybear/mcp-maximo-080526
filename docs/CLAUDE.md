@@ -1,6 +1,6 @@
 # Maximo MCP Server — Agent Instructions
 
-MCP server exposing IBM Maximo (BIENDONG POC) data — Work Orders, Purchase Orders, Purchase Requisitions, Vendors, Budget Codes, Exchange Rates — as **read-only** tools for Claude, ChatGPT and other MCP clients.
+MCP server exposing IBM Maximo (BIENDONG POC) data — Work Orders, Purchase Orders, Purchase Requisitions, Vendors, People, Budget Codes, Exchange Rates — as **read-only** tools for Claude, ChatGPT and other MCP clients.
 
 Production: `https://mcp-server1.biendongpoc.vn/mcp` (Docker + Nginx on Ubuntu, see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)).
 
@@ -51,6 +51,7 @@ How to add a tool: [adding_tools_guide.md](adding_tools_guide.md). SDK v2 upgrad
 - PR memos live in `rel.wftransaction{transdate,personid,memo}`; `PRSTATUS.memo` is empty. PR lines link to the PO with `prline.ponum` / `polinenum` and to the WO with `prline.wonum2`. PO → PR can only be queried from the PR side (`mxpodetails` rejects `poline.prnum`).
 - Contract figures must match Maximo **Purchase Contracts > View Release Costs**: committed = releases in APPR / INPRG / CLOSE, but a **CLOSEd PO counts only its received cost** (sum of `poline.receivedtotalcost`), because its unreceived balance goes back to the contract. Remaining = `maxvol` − committed. Summing `totalcost` overstates usage.
 - **Budget codes** (`get_budget_code`): object structure `oslcmxbudget` (XBGTSUMMARY), no `status` attribute. Never return the amounts typed on a parent code (`haschild`): they are unreliable. `budgetRollUp` replaces them with the sum of the detail codes below, and reports codes whose parent does not exist in `notIncluded`.
+- **People** (`search_person`): object structure `MXAPIPERSON`, key `personid`. Work-related fields only (`PERSON_SELECT`): never return birth date, gender, address, phone, staff ID or card fields. Statuses ACTIVE / INACTIVE / LEFT; names are mostly stored without accents. `wlocation` cannot be used in `where` (searchType NONE). Shared positions (OIM, ENISUP) are also PERSON records.
 - Keep `oslc.select` lean — only the fields the tool needs. Always `lean=1` (done in `fetchMaximo`).
 - Tool `description` and `.describe()` texts are prompts for the LLM: say when to use / not use the tool, give examples, explain pagination. They matter more than code style.
 - Tools are read-only. A write tool needs explicit `annotations` (`readOnlyHint: false`) and a separate client method (POST + `x-method-override: PATCH`); confirm with the user before adding one.

@@ -14,6 +14,7 @@ import { getPurchaseRequisition } from "./get-purchase-requisition.js";
 import { traceProcurementChain } from "./trace-procurement-chain.js";
 import { summarizePurchaseRequisitions } from "./summarize-purchase-requisitions.js";
 import { searchVendor } from "./search-vendor.js";
+import { searchPerson } from "./search-person.js";
 import { getBudgetCode } from "./get-budget-code.js";
 import { getExchangeRate } from "./get-exchange-rate.js";
 import { convertToUsd } from "./convert-to-usd.js";
@@ -49,6 +50,7 @@ export const tools: Tool[] = [
   traceProcurementChain,
   summarizePurchaseRequisitions,
   searchVendor,
+  searchPerson,
   getBudgetCode,
   getExchangeRate,
   convertToUsd,
