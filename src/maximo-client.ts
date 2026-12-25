@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { config } from "./config.js";
 import { ACT_OPEN_STATUS, ACT_STATUS_LABEL, INV_STATUS_LABEL, PR_OPEN_STATUS, PR_STATUS_GROUPS, PR_STATUS_LABEL, PR_TYPE_LABEL } from "./constants.js";
 import type { PrStatusGroup } from "./constants.js";
+import { extractProcurementRefs } from "./worklog-refs.js";
 import type {
   SearchWorkOrdersInput, WorkOrderCollection, MultiAssetRow, TagScope, WorkOrder,
   SearchPurchaseOrdersInput, SearchPurchaseOrdersByBudgetInput, PurchaseOrderCollection, PurchaseOrder,
@@ -834,6 +835,10 @@ export const maximoClient = {
       rec.workLogCount = logs.length;
       if (includeWorkLog) rec.workLog = logs;
       else if (logs[0]) rec.latestWorkLog = logs[0];
+      // Waiting for materials: the PR / PO being waited for is only written in the log or description text.
+      if (wo.status === "WMATL") {
+        rec.procurementRefs = extractProcurementRefs(logs, `${wo.description ?? ""}\n${htmlToText(wo.description_longdescription) ?? ""}`);
+      }
     }
     return res;
   },
