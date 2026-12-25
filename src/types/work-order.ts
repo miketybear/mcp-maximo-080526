@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { WO_STATUS, WO_DISCIPLINE, WO_WORKTYPE, WO_PRIORITY } from "../constants.js";
+import { WO_STATUS, WO_DISCIPLINE, WO_WORKTYPE, WO_PRIORITY, WO_FUNC_FAILURE } from "../constants.js";
 
 // ─────────────────────────────────────────────────
 // Search input schema (shared between tool and client)
@@ -20,6 +20,7 @@ import { WO_STATUS, WO_DISCIPLINE, WO_WORKTYPE, WO_PRIORITY } from "../constants
  *   - wopriority     → exact match on numeric priority string ("1"–"4")
  *   - schedFinish*   → date-range filter on scheduled completion date
  *   - plusgsafetycrit / plusgcomcrit → boolean flags for SCE / PCE
+ *   - funcfailure    → exact match on the "Functional Failure?" flag (Y / N; blank = not assessed)
  *   - woclass        → exact match; default is WORKORDER (excludes sub-tasks)
  *
  * Date handling: resolve any natural-language date expression (e.g. "this month",
@@ -109,6 +110,12 @@ export const SearchWorkOrdersInputSchema = {
   plusgcomcrit: z.boolean().optional().describe(
     "Production Critical Element (PCE) flag. Set to true to return only PCE-tagged work orders. " +
     "Use when the user asks for 'PCE', 'production critical', or 'production-critical element' WOs."
+  ),
+  funcfailure: z.enum(WO_FUNC_FAILURE).optional().describe(
+    "Functional Failure flag ('Functional Failure?' in Maximo): Y = the equipment failed to perform its function " +
+    "(complete failure, poor performance, over-performance, unintended function), N = assessed as not a functional failure. " +
+    "Set to 'Y' when the user asks for 'functional failure', 'FF', 'hỏng chức năng' or 'mất chức năng' WOs. " +
+    "Many WOs leave it blank (not assessed; about half of the CM WOs): 'N' does not return those."
   ),
   woclass: z.string().optional().describe(
     "Work Order class (exact match). Defaults to 'WORKORDER' which returns standard work orders only " +
@@ -237,6 +244,7 @@ export const WorkOrderSchema = z.object({
   wopriority: z.number().optional(),
   plusgsafetycrit: z.union([z.number(), z.boolean()]).optional(),
   plusgcomcrit: z.union([z.number(), z.boolean()]).optional(),
+  funcfailure: z.string().optional(),
   wplabor: z.array(WPLaborSchema).optional(),
   wpmaterial: z.array(WPMaterialSchema).optional(),
   woactivity: z.array(WOActivitySchema).optional(),
