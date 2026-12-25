@@ -13,6 +13,14 @@ export const getWorkOrder = defineTool({
     "summary, details as plain text) — mention it when relevant (e.g. latest field update / progress). " +
     "Set includeWorkLog=true ONLY when the user asks for the work log / log history / all updates of the WO; " +
     "workLog then lists every entry, newest first. " +
+    "WMATL (waiting for materials) WOs only: procurementRefs lists the PR / MSR, PO and contract numbers quoted in ALL log entries " +
+    "(even when includeWorkLog is not set) and in the WO description. sources says where: log and/or description; " +
+    "numbers from the log come first, newest first. The description is also updated over time, so a number found only there may be the latest: check the dates in context. Always report them to the user. type: PR = PR number, " +
+    "MSR / SOR / COR = PR form number, PO = PO number, CONTRACT = PO / contract form number (e.g. BD-OPS-2026-058A), " +
+    "UNKNOWN = the log does not say whether it is a PR or a PO. Read context before concluding: the log may say the item was NOT bought " +
+    "under that number. An empty list means that no number is written there, not that nothing was ordered. " +
+    "For the current status or delivery date, look the number up with get_purchase_requisition / get_purchase_order " +
+    "(search_purchase_orders with formno for a CONTRACT number). " +
     "Note: Always summarize data from the description_longdescription field before presenting/outputting it to the user.",
   inputSchema: {
     wonum: z.string().describe("The exact Work Order number"),
