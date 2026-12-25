@@ -9,6 +9,7 @@ export const getWorkOrder = defineTool({
     "Do not use for Purchase Orders (POs), which use ponum (PONUM). " +
     "Many PM WOs cover several equipment tags: their own `location` is only a group (e.g. HT-AHW) or empty, " +
     "and the real tags are in the Multi Assets list — set includeMultiAsset=true when the user asks which tags/equipment a WO covers. " +
+    "funcfailure = Functional Failure flag (Y / N); missing = not assessed. " +
     "Work log: the response always has workLogCount and latestWorkLog (newest entry: createdate, createby, logtype, " +
     "summary, details as plain text) — mention it when relevant (e.g. latest field update / progress). " +
     "Set includeWorkLog=true ONLY when the user asks for the work log / log history / all updates of the WO; " +

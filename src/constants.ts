@@ -50,6 +50,9 @@ export const WO_WORKTYPE = ["PM", "CM", "General", "PdM", "Routine"] as const;
  */
 export const WO_PRIORITY = ["1", "2", "3", "4"] as const;
 
+/** "Functional Failure?" flag on a WO (custom field funcfailure). Often left blank = not assessed. */
+export const WO_FUNC_FAILURE = ["Y", "N"] as const;
+
 /**
  * Known Maximo Purchase Order statuses.
  * CAN is intentionally excluded — tools must never filter or return CAN POs.

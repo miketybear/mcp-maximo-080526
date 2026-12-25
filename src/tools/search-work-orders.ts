@@ -19,6 +19,7 @@ import { defineTool } from "./define-tool.js";
  *   - schedFinishAfter / schedFinishBefore → use BOTH for a date range, resolve natural-language dates to ISO-8601
  *   - plusgsafetycrit → true for SCE / safety-critical WOs
  *   - plusgcomcrit   → true for PCE / production-critical WOs
+ *   - funcfailure    → Y for functional failure WOs; blank in Maximo = not assessed
  *   - woclass        → always WORKORDER unless user asks for sub-tasks/activities
  *
  * General rules:
@@ -34,10 +35,12 @@ export const searchWorkOrders = defineTool({
     "job description keyword (description), status, site (siteid), discipline/team (bdpocdiscipline), " +
     "work type (worktype), priority (wopriority), scheduled finish date range " +
     "(schedFinishAfter / schedFinishBefore), SCE flag (plusgsafetycrit), PCE flag (plusgcomcrit), " +
+    "Functional Failure flag (funcfailure), " +
     "or WO class (woclass). " +
     "A tag is matched in the WO location AND in its Multi Assets list by default (tagScope='both'); " +
     "each row then has matchedBy = location | multiasset | both. " +
     "For counts / statistics about one tag use summarize_work_orders_by_tag instead. " +
+    "Rows have funcfailure (Y / N) when it was assessed; a row without it is NOT assessed, never report it as 'no functional failure'. " +
     "Use notCompleted=true to filter for backlog / open / not-completed WOs. " +
     "Do NOT use this tool for Purchase Orders (POs) or Vendors. " +
     "Status CAN (Cancelled) is always excluded automatically — never specify it. " +

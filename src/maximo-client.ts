@@ -54,7 +54,7 @@ interface OslcQuery {
 }
 
 /** Shared list of selected work order attributes for OSLC queries. */
-const WO_SELECT_FIELDS = "wonum,parent,description,status,woclass,location,bdpocdiscipline,worktype,plusgsafetycrit,plusgcomcrit";
+const WO_SELECT_FIELDS = "wonum,parent,description,status,woclass,location,bdpocdiscipline,worktype,plusgsafetycrit,plusgcomcrit,funcfailure";
 /** Extended select list (used by getWorkOrder). */
 const WO_SELECT_FIELDS_DETAIL = `${WO_SELECT_FIELDS},reportdate,assetnum,schedstart,schedfinish,actstart,actfinish,estdur,wopriority,siteid,description_longdescription`;
 
@@ -742,7 +742,7 @@ export const maximoClient = {
     const {
       location, description, status, siteid, bdpocdiscipline,
       worktype, wopriority, schedFinishAfter, schedFinishBefore, limit = 10,
-      plusgsafetycrit, plusgcomcrit, woclass = "WORKORDER", pageno, parent, notCompleted,
+      plusgsafetycrit, plusgcomcrit, funcfailure, woclass = "WORKORDER", pageno, parent, notCompleted,
       tagScope = "both",
     } = input;
 
@@ -769,6 +769,7 @@ export const maximoClient = {
         schedFinishBefore && `schedfinish<${q(schedFinishBefore)}`,
         plusgsafetycrit !== undefined && `plusgsafetycrit=${plusgsafetycrit ? 1 : 0}`,
         plusgcomcrit !== undefined && `plusgcomcrit=${plusgcomcrit ? 1 : 0}`,
+        funcfailure && `funcfailure=${q(funcfailure)}`,
         woclass && `woclass=${q(woclass)}`,
         parentCondition,
     ];
