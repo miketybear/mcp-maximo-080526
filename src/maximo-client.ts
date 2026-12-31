@@ -13,7 +13,7 @@ import type {
   LocHierarchyRow, LocHierarchyCollection, LocationNode, LocationAttrs,
   ActionFilter, SearchActionTrackingInput, SummarizeActionTrackingInput, GetActionTrackingInput,
   ListActionsByInvestigationInput, SearchInvestigationsInput, GetInvestigationInput, MaximoRow, RelatedRecord,
-  GetBlanketContractInput, Contract,
+  GetBlanketContractInput, Contract, GetSparePartsByTagInput,
   PrFilter, SearchPurchaseRequisitionsInput, GetPurchaseRequisitionInput, TraceProcurementChainInput, SummarizePurchaseRequisitionsInput,
 } from "./types/index.js";
 import {
@@ -27,6 +27,7 @@ import {
   OperLocCollectionSchema,
   RowCollectionSchema,
   ContractCollectionSchema,
+  AssetSpareCollectionSchema,
 } from "./types/index.js";
 
 // ─────────────────────────────────────────────────
@@ -1757,6 +1758,47 @@ export const maximoClient = {
       console.error("[criticalLabels] lookup failed:", e instanceof Error ? e.message : e);
     }
     return labels;
+  },
+
+  /** Spare Parts tab (SPAREPART) of the asset(s) installed at each tag. */
+  async getSparePartsByTag({ locations }: GetSparePartsByTagInput) {
+    const tags = uniq(locations.map((t) => t.trim().toUpperCase()));
+    const limit = 200;
+    const res = await this.query("mxapiassetspare", {
+      where: [inList("location", tags)],
+      select: "assetnum,location,description,status,rel.sparepart{itemnum,quantity,remarks,item.description,item.status,item.issueunit}",
+      orderBy: "+location,+assetnum",
+      limit,
+    }, AssetSpareCollectionSchema);
+    const labels = await this.criticalLabels(tags);
+    return {
+      truncated: (res.responseInfo?.totalPages ?? 1) > 1 || undefined,
+      tags: tags.map((location) => {
+        const assets = res.member.filter((a) => a.location === location).map((a) => {
+          const spareParts = (a.sparepart ?? []).map((s) => ({
+            itemnum: s.itemnum ?? undefined,
+            description: s.item?.description ?? undefined,
+            quantity: s.quantity ?? undefined,
+            issueUnit: s.item?.issueunit ?? undefined,
+            itemStatus: s.item?.status ?? undefined,
+            remarks: s.remarks ?? undefined,
+          })).sort((x, y) => String(x.itemnum).localeCompare(String(y.itemnum), undefined, { numeric: true }));
+          return {
+            assetnum: a.assetnum,
+            description: a.description ?? undefined,
+            status: a.status ?? undefined,
+            sparePartCount: spareParts.length,
+            spareParts,
+          };
+        });
+        const note = assets.length === 0
+          ? "No asset found at this tag (check the exact tag with search_locations)."
+          : assets.every((a) => a.sparePartCount === 0)
+            ? "The asset exists but no spare part is registered on it in Maximo."
+            : undefined;
+        return { location, critical: labels.get(location), assets, note };
+      }),
+    };
   },
 
   /** Attach `critical` (SCE/PCE label) to rows that have a location. */
