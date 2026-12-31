@@ -32,6 +32,9 @@ export type {
   XbgvpoSummary,
 } from "./purchase-order.js";
 
+export { GetSparePartsByTagInputSchema, AssetSpareCollectionSchema } from "./spare-part.js";
+export type { GetSparePartsByTagInput } from "./spare-part.js";
+
 export { SearchPersonInputSchema } from "./person.js";
 export type { SearchPersonInput } from "./person.js";
 

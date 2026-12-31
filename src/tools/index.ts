@@ -22,6 +22,7 @@ import { searchLocations } from "./search-locations.js";
 import { getLocationChildren } from "./get-location-children.js";
 import { getLocationAncestors } from "./get-location-ancestors.js";
 import { listLocationSystems } from "./list-location-systems.js";
+import { getSparePartsByTag } from "./get-spare-parts-by-tag.js";
 import { searchActionTracking } from "./search-action-tracking.js";
 import { summarizeActionTracking } from "./summarize-action-tracking.js";
 import { getActionTracking } from "./get-action-tracking.js";
@@ -58,6 +59,7 @@ export const tools: Tool[] = [
   getLocationChildren,
   getLocationAncestors,
   listLocationSystems,
+  getSparePartsByTag,
   searchActionTracking,
   summarizeActionTracking,
   getActionTracking,
