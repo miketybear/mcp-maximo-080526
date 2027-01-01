@@ -56,9 +56,11 @@ Read their text for cause and repair, and summarise it.
 - **Materials**: state a quantity or cost only if the result has it. Otherwise say how many WOs used the item.
   Separate real parts from consumables such as gloves, rags and cleaners.
 - **Spare parts** are a registered list, not stock. Empty means "not registered in Maximo", not "no spare parts".
-  Lists can exceed 1,000 items: give the count and the items relevant to the failures found, never the whole list.
+  Lists can exceed 1,000 items: take the count from `sparePartCount`, not from the length of the returned list, and name only
+  the items relevant to the failures found. If the tool has a `search` input, use it to look those items up, and do not
+  call a part "not registered" from one page of a longer list.
   Parts of a driver (motor, diesel engine) can be registered on its own tag; query that tag only if the findings need it.
-- **Truncation**: if `totalPages` is above 1, say the finding covers the most recent records only.
+- **Truncation**: if a WO result has `totalPages` above 1, say the finding covers the most recent records only.
 
 ## Report
 
