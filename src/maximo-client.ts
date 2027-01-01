@@ -1760,17 +1760,30 @@ export const maximoClient = {
     return labels;
   },
 
-  /** Spare Parts tab (SPAREPART) of the asset(s) installed at each tag. */
-  async getSparePartsByTag({ locations }: GetSparePartsByTagInput) {
+  /**
+   * Spare Parts tab (SPAREPART) of the asset(s) installed at each tag. An asset can have 1000+ parts
+   * and Maximo returns child rows in full, so filtering and paging are done here, per asset.
+   */
+  async getSparePartsByTag({ locations, search, itemStatus, differencesOnly, limit = 50, pageno = 1 }: GetSparePartsByTagInput) {
     const tags = uniq(locations.map((t) => t.trim().toUpperCase()));
-    const limit = 200;
+    if (differencesOnly && tags.length < 2) throw new Error("differencesOnly needs at least two tags");
+    // Descriptions contain non-breaking spaces; \s covers them.
+    const normalize = (v: unknown) => stripAccents(String(v ?? "")).toLowerCase().replace(/\s+/g, " ").trim();
+    const words = normalize(search).split(" ").filter(Boolean);
     const res = await this.query("mxapiassetspare", {
       where: [inList("location", tags)],
       select: "assetnum,location,description,status,rel.sparepart{itemnum,quantity,remarks,item.description,item.status,item.issueunit}",
       orderBy: "+location,+assetnum",
-      limit,
+      limit: 200,
     }, AssetSpareCollectionSchema);
     const labels = await this.criticalLabels(tags);
+    // itemnum → total quantity, per tag (used by differencesOnly).
+    const quantities = new Map(tags.map((t) => [t, new Map<string, number>()]));
+    for (const a of res.member) {
+      const byItem = quantities.get(String(a.location));
+      for (const s of a.sparepart ?? []) byItem?.set(String(s.itemnum), (byItem.get(String(s.itemnum)) ?? 0) + (s.quantity ?? 0));
+    }
+    const differs = (itemnum?: string) => new Set(tags.map((t) => quantities.get(t)?.get(String(itemnum)))).size > 1;
     return {
       truncated: (res.responseInfo?.totalPages ?? 1) > 1 || undefined,
       tags: tags.map((location) => {
@@ -1783,19 +1796,33 @@ export const maximoClient = {
             itemStatus: s.item?.status ?? undefined,
             remarks: s.remarks ?? undefined,
           })).sort((x, y) => String(x.itemnum).localeCompare(String(y.itemnum), undefined, { numeric: true }));
+          const matches = spareParts.filter((p) => {
+            const text = normalize(`${p.itemnum} ${p.description}`);
+            return words.every((w) => text.includes(w)) &&
+              (!itemStatus || p.itemStatus === itemStatus) &&
+              (!differencesOnly || differs(p.itemnum));
+          });
+          const statusCounts: Record<string, number> = {};
+          for (const p of spareParts) statusCounts[p.itemStatus ?? "(blank)"] = (statusCounts[p.itemStatus ?? "(blank)"] ?? 0) + 1;
           return {
             assetnum: a.assetnum,
             description: a.description ?? undefined,
             status: a.status ?? undefined,
             sparePartCount: spareParts.length,
-            spareParts,
+            statusCounts,
+            matchCount: matches.length,
+            pagenum: pageno,
+            totalPages: Math.ceil(matches.length / limit),
+            spareParts: matches.slice((pageno - 1) * limit, pageno * limit),
           };
         });
         const note = assets.length === 0
           ? "No asset found at this tag (check the exact tag with search_locations)."
           : assets.every((a) => a.sparePartCount === 0)
             ? "The asset exists but no spare part is registered on it in Maximo."
-            : undefined;
+            : assets.every((a) => a.matchCount === 0)
+              ? "Spare parts are registered at this tag (see sparePartCount) but none matches the filters."
+              : undefined;
         return { location, critical: labels.get(location), assets, note };
       }),
     };
