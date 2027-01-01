@@ -4,6 +4,7 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import express from "express";
 import { config } from "./config.js";
 import { registerAllTools, tools } from "./tools/index.js";
+import { attachSkills, skillNames } from "./skills.js";
 import { buildAuthMiddleware } from "./auth.js";
 import { mountOAuthProxy } from "./oauth-proxy.js";
 
@@ -70,7 +71,7 @@ const INSTRUCTIONS =
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
 /**
- * Factory for a fresh MCP server with all tools registered. The SDK calls it
+ * Factory for a fresh MCP server with all tools and skills registered. The SDK calls it
  * per HTTP request (stateless) and once per stdio connection.
  */
 function createServer(): McpServer {
@@ -85,12 +86,14 @@ function createServer(): McpServer {
     },
   );
   registerAllTools(server);
+  attachSkills(server);
   return server;
 }
 
 const logError = (scope: string) => (error: Error) => console.error(`[${scope}]`, error);
 
 console.error(`[registry] ${tools.length} tool(s): ${tools.map((t) => t.name).join(", ")}`);
+console.error(`[skills] ${skillNames.length} skill(s): ${skillNames.join(", ")}`);
 
 if (config.transport === "stdio") {
   // stdio mode — for local MCP clients (Claude Desktop, Cursor, Gemini CLI, etc.)

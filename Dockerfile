@@ -32,6 +32,9 @@ RUN npm ci --only=production
 # Copy compiled JavaScript from builder
 COPY --from=builder /app/dist ./dist
 
+# Skills served over MCP (see src/skills.ts)
+COPY skills/ ./skills/
+
 # Directory where the DCR client store (RFC 7591) is persisted across restarts.
 # Created and owned by 'node' up front since the container runs as non-root.
 RUN mkdir -p /app/data && chown node:node /app/data

@@ -30,6 +30,7 @@ Tool calls hit the **real** Maximo instance in `.env` — only call read-only to
 | `src/index.ts` | Entry. `createServer()` is the factory: `createMcpHandler` + `toNodeHandler` call it per HTTP request (serves spec 2025-11-25 statelessly and 2026-07-28 natively); `serveStdio` uses it for `TRANSPORT=stdio`. Also sets `cacheHints` for `tools/list`. |
 | `src/tools/define-tool.ts` | `defineTool({ name, description, inputSchema, errorLabel, run, annotations? })` — wraps result as JSON text, converts thrown errors to `isError`, defaults `readOnlyHint: true`. |
 | `src/tools/index.ts` | `tools` array = the single registry. Adding a tool = new file + one line here. |
+| `src/skills.ts`, `skills/<name>/SKILL.md` | Skills over MCP: loads `skills/` at startup and attaches it to every server. Adding a skill = one new folder, no code. |
 | `src/maximo-client.ts` | Maximo REST client. `query(objectStructure, { where, select, orderBy, limit, pageno }, zodSchema)`. |
 | `src/worklog-refs.ts` | Extracts PR / MSR, PO and contract numbers from WO log and description text (pure functions). |
 | `src/types/*.ts` | Zod input shapes (shared by tool + client) and response schemas; re-exported from `types/index.ts`. |
@@ -58,6 +59,7 @@ How to add a tool: [adding_tools_guide.md](adding_tools_guide.md). SDK v2 upgrad
 - **Spare parts** (`get_spare_parts_by_tag`): object structure `MXAPIASSETSPARE` (ASSET root, filtered by `location`), parts read with `rel.sparepart{...}`. This is the list registered on the asset, not usage (`matusetrans`) or WO plan (`wpmaterial`). An empty list means "not registered in Maximo", never "no spare parts"; spares of a train can sit on another tag (engine `HT-DE-8010A` vs pump `HT-P-8010A`).
 - Keep `oslc.select` lean — only the fields the tool needs. Always `lean=1` (done in `fetchMaximo`).
 - Tool `description` and `.describe()` texts are prompts for the LLM: say when to use / not use the tool, give examples, explain pagination. They matter more than code style.
+- **Skills** (`skills/`): workflows that combine several tools; facts about one tool stay in its `description`, because clients without skill support only see the tools. Folder name = frontmatter `name` (lowercase, hyphens). When a tool is renamed or its result changes, update the skills that name it. Skill files are public in this repo: no real Maximo data. Claude ignores `allowed-tools`, `model` and `hooks` in served skills.
 - Tools are read-only. A write tool needs explicit `annotations` (`readOnlyHint: false`) and a separate client method (POST + `x-method-override: PATCH`); confirm with the user before adding one.
 - Follow the Maximo REST docs when building new queries: https://ibm-maximo-dev.github.io/maximo-restapi-documentation/
 - Stdio mode: log to `stderr` only (`console.error`); stdout is the protocol channel.
