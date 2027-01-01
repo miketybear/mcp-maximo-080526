@@ -271,6 +271,7 @@ This updates every tracked file in one command — `src/`, `package.json`, `Dock
 **Option B — Manual copy:**
 Copy the modified files from your development machine to the `/var/www/maximo-mcp` directory on the server. Don't assume only `src/` changed — check the actual diff of the release you're deploying. Commonly touched files:
 * `src/` directory (tools, schemas, client updates, auth/OAuth logic)
+* `skills/` directory (skills served over MCP; the image build fails without it)
 * `package.json` and `package-lock.json` (if dependencies changed)
 * `Dockerfile` and `docker-compose.yml` (if the container image or volumes changed)
 * `nginx.conf` (if reverse-proxy behavior, headers, or CORS rules changed)
